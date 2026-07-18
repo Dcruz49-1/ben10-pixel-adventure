@@ -34,11 +34,15 @@ class Player {
     this.jumpBuffer -= dt;
     const left = input.down("KeyA", "ArrowLeft");
     const right = input.down("KeyD", "ArrowRight");
-    const run = input.down("ShiftLeft", "ShiftRight");
-    const target = (right ? 1 : 0) - (left ? 1 : 0);
-    if (target) this.facing = target;
+    const analog = input.joystick || { x: 0, intensity: 0, active: false };
+    const analogActive = analog.active && Math.abs(analog.x) > 0.04;
+    const run = input.down("ShiftLeft", "ShiftRight") || (analogActive && analog.intensity > 0.82);
+    const keyboardTarget = (right ? 1 : 0) - (left ? 1 : 0);
+    const target = analogActive ? analog.x : keyboardTarget;
+    if (target) this.facing = target > 0 ? 1 : -1;
     const attackingSlow = this.attackAction ? (this.attackAction.kind === "special" ? 0.35 : 0.55) : 1;
-    const maxSpeed = s.speed * (run ? 1.22 : 1) * attackingSlow;
+    const analogSpeedScale = analogActive ? clamp(0.48 + analog.intensity * 0.52, 0.48, 1) : 1;
+    const maxSpeed = s.speed * analogSpeedScale * (run ? 1.22 : 1) * attackingSlow;
     const accel = this.grounded ? 2100 : 1350;
     this.vx += target * accel * dt;
     if (!target) this.vx *= this.grounded ? Math.pow(0.001, dt) : Math.pow(0.08, dt);
@@ -121,7 +125,7 @@ class Player {
     if (this.rangedReloadRemaining <= 0) {
       this.isRangedReloading = false;
       this.rangedCharges = this.maxRangedCharges;
-      this.game.message("¡Ataque a distancia recargado!");
+      this.game.message("Ataque a distancia recargado!");
     }
   }
 

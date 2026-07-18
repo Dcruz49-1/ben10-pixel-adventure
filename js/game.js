@@ -59,9 +59,15 @@ class Game {
     this.ctx.imageSmoothingEnabled = false;
   }
 
+  isMobileTouch() {
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    const noHover = matchMedia("(hover: none)").matches;
+    const touch = navigator.maxTouchPoints > 0 || "ontouchstart" in window;
+    return coarse && noHover && touch;
+  }
+
   requestMobileFullscreen() {
-    const touch = matchMedia("(pointer: coarse)").matches;
-    if (!touch) return;
+    if (!this.isMobileTouch()) return;
     const el = document.getElementById("gameShell");
     const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
     if (req && !document.fullscreenElement) req.call(el).catch?.(() => {});
@@ -226,8 +232,8 @@ class Game {
   }
 
   updateOrientationGuard() {
-    const touch = matchMedia("(pointer: coarse)").matches;
-    const portrait = touch && innerHeight > innerWidth;
+    const portrait = this.isMobileTouch() && innerHeight > innerWidth;
+    if (portrait) this.input.releaseTouchControls?.();
     if (portrait && this.state === "play") {
       this.orientationPaused = true;
       this.state = "pause";
@@ -238,17 +244,26 @@ class Game {
   }
 
   updateTouchHud() {
+    const controls = document.getElementById("touchControls");
     const special = document.querySelector("#touchControls .special");
     const range = document.querySelector("#touchControls .range");
+    const mobile = this.isMobileTouch();
+    const portrait = mobile && innerHeight > innerWidth;
+    const hidden = !mobile || portrait || this.state !== "play";
+    controls?.classList.toggle("controls-hidden", hidden);
+    if (hidden) this.input.releaseTouchControls?.();
     if ((!special && !range) || !this.player) return;
     const pct = clamp(this.player.special, 0, 100);
     if (special) {
       special.style.setProperty("--special-charge", pct + "%");
+      special.style.setProperty("--special-angle", pct * 3.6 + "deg");
       special.classList.toggle("ready", pct >= 100);
     }
     if (range) {
-      const reloadPct = this.player.isRangedReloading ? ((this.player.rangedReloadDuration - this.player.rangedReloadRemaining) / this.player.rangedReloadDuration) * 100 : 100;
-      range.style.setProperty("--range-charge", reloadPct + "%");
+      const ammoPct = this.player.rangedCharges / this.player.maxRangedCharges;
+      const reloadPct = this.player.isRangedReloading ? ((this.player.rangedReloadDuration - this.player.rangedReloadRemaining) / this.player.rangedReloadDuration) : ammoPct;
+      range.style.setProperty("--range-charge", reloadPct * 100 + "%");
+      range.style.setProperty("--range-angle", clamp(reloadPct, 0, 1) * 360 + "deg");
       range.classList.toggle("locked", this.player.isRangedReloading || this.player.rangedCharges <= 0);
       range.dataset.ammo = this.player.isRangedReloading ? Math.ceil(this.player.rangedReloadRemaining) + "s" : this.player.rangedCharges + "/10";
     }
@@ -505,7 +520,7 @@ class Game {
   }
 
   drawHud(ctx) {
-    if (matchMedia("(pointer: coarse)").matches) return this.drawMobileHud(ctx);
+    if (this.isMobileTouch()) return this.drawMobileHud(ctx);
     ctx.fillStyle = "rgba(0,0,0,.68)"; ctx.fillRect(18, 16, 430, 112);
     this.bar(34, 34, 220, 18, this.player.hp / this.player.maxHp, "#d9ff3f", "Salud");
     this.bar(34, 66, 220, 16, this.player.special / 100, "#8df21e", "Especial");
@@ -567,7 +582,7 @@ class Game {
     ctx.fillStyle = color; ctx.fillRect(x, y, w * clamp(pct, 0, 1), h);
     ctx.strokeStyle = "#d1d7dc"; ctx.strokeRect(x, y, w, h);
     ctx.fillStyle = "#fff"; ctx.font = compact ? "10px Consolas" : "12px Consolas";
-    const label = p.isRangedReloading ? "◆ " + Math.ceil(p.rangedReloadRemaining) + "s" : "◆ " + p.rangedCharges + "/" + p.maxRangedCharges;
+    const label = p.isRangedReloading ? "R " + Math.ceil(p.rangedReloadRemaining) + "s" : "R " + p.rangedCharges + "/" + p.maxRangedCharges;
     ctx.fillText(label, x + 4, y + (compact ? -2 : -4));
   }
 
@@ -625,7 +640,7 @@ class Game {
       "Movimiento: A/D o flechas. Salto, doble salto y wall jump con W/Espacio.",
       "Pasa sobre el Omnitrix: el selector aparece automaticamente.",
       "Transformado: O golpe cercano, I ataque a distancia, K especial.",
-      "Celular: cruceta izquierda y botones de puño, proyectil y energia.",
+      "Celular: joystick izquierdo y botones de golpe, proyectil y energia.",
       "Derrota secuaces y jefe para abrir la puerta."
     ]);
     if (this.menuMode === "settings") this.drawSettingsPanel(ctx);
@@ -716,7 +731,7 @@ class Game {
       ctx.fillStyle = "#fff"; ctx.font = "18px Consolas";
       const keys = ["1/O", "2/I", "3/K", "4/E", "5/Q"];
       ctx.fillText(keys[i] + ". " + AlienForms[f].nombre, x + 80, 410);
-      ctx.font = "13px Consolas"; ctx.fillText("Daño " + AlienForms[f].damage + " Vel " + AlienForms[f].speed, x + 80, 440);
+      ctx.font = "13px Consolas"; ctx.fillText("Dano " + AlienForms[f].damage + " Vel " + AlienForms[f].speed, x + 80, 440);
     });
     ctx.textAlign = "left";
   }
@@ -738,7 +753,7 @@ class Game {
     const lines = [
       "Puntuacion: " + this.score,
       "Tiempo: " + this.stats.time.toFixed(1) + "s  Enemigos: " + this.stats.defeated,
-      "Combos: " + this.stats.combos + "  Daño recibido: " + this.stats.damage + "  Puntos de recuperacion: " + this.stats.checkpoints,
+      "Combos: " + this.stats.combos + "  Dano recibido: " + this.stats.damage + "  Puntos de recuperacion: " + this.stats.checkpoints,
       "R: jugar nuevamente  |  M: menu"
     ];
     this.drawOverlay("Victoria final", lines);
