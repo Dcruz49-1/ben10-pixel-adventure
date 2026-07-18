@@ -1,0 +1,154 @@
+:root {
+  color-scheme: dark;
+  --green: #8df21e;
+  --green-dark: #235f22;
+  --metal: #9ca3a6;
+  --panel: rgba(8, 11, 9, 0.78);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050705;
+  color: #fff;
+  font-family: Consolas, "Courier New", monospace;
+  touch-action: none;
+  user-select: none;
+}
+
+#gameShell {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: #000;
+  overflow: hidden;
+}
+
+#gameCanvas {
+  width: 100vw;
+  height: 100dvh;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: #111;
+  box-shadow: none;
+}
+
+#touchControls {
+  position: absolute;
+  inset: auto env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: none;
+  justify-content: space-between;
+  pointer-events: none;
+  padding: 12px 16px;
+}
+
+#touchControls button {
+  pointer-events: auto;
+  width: clamp(42px, 7vw, 56px);
+  height: clamp(42px, 7vw, 56px);
+  margin: 4px;
+  border: 2px solid rgba(141, 242, 30, 0.26);
+  background: rgba(0, 0, 0, 0.22);
+  color: rgba(255, 255, 255, 0.88);
+  font: 700 20px Consolas, monospace;
+  border-radius: 8px;
+  box-shadow: inset 0 0 14px rgba(141, 242, 30, 0.12);
+}
+
+#touchControls button.is-down {
+  background: rgba(141, 242, 30, 0.52);
+  border-color: rgba(141, 242, 30, 0.62);
+  transform: translateY(1px);
+}
+
+.touch-left, .touch-right { display: flex; align-items: end; gap: 4px; }
+.touch-right { max-width: 360px; flex-wrap: wrap; justify-content: end; }
+.dpad {
+  width: calc(clamp(42px, 7vw, 56px) * 3 + 16px);
+  display: grid;
+  grid-template-columns: repeat(3, clamp(42px, 7vw, 56px));
+  grid-template-rows: repeat(2, clamp(42px, 7vw, 56px));
+  gap: 5px;
+  align-items: center;
+}
+.dpad button { margin: 0; }
+.dpad .up { grid-column: 2; grid-row: 1; }
+.dpad .left { grid-column: 1; grid-row: 2; }
+.dpad .down { grid-column: 2; grid-row: 2; }
+.dpad .right { grid-column: 3; grid-row: 2; }
+#touchControls .melee { border-color: rgba(255, 255, 255, .34); }
+#touchControls .range { border-color: rgba(25, 212, 255, .34); }
+#touchControls .range {
+  background:
+    linear-gradient(to top, rgba(25, 212, 255, .38) var(--range-charge, 100%), rgba(0,0,0,.22) 0);
+  position: relative;
+}
+#touchControls .range::after {
+  content: attr(data-ammo);
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  transform: translateX(-50%);
+  font-size: 9px;
+  color: rgba(255,255,255,.9);
+}
+#touchControls .range.locked {
+  border-color: rgba(156, 163, 166, .42);
+  color: rgba(220,220,220,.58);
+}
+#touchControls .special {
+  width: clamp(50px, 7.5vw, 60px);
+  height: clamp(50px, 7.5vw, 60px);
+  border-color: rgba(141, 242, 30, .38);
+  background: conic-gradient(rgba(141,242,30,.42) var(--special-charge, 0%), rgba(0,0,0,.22) 0);
+}
+#touchControls .special.ready { box-shadow: 0 0 18px rgba(141, 242, 30, .72), inset 0 0 18px rgba(141, 242, 30, .22); }
+#touchControls .utility {
+  width: clamp(36px, 5.8vw, 46px);
+  height: clamp(36px, 5.8vw, 46px);
+  font-size: 15px;
+}
+
+#portraitWarning {
+  position: absolute;
+  display: none;
+  inset: 0;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, .94);
+  border: 0;
+  text-align: center;
+  z-index: 5;
+  color: var(--green);
+  font-size: 22px;
+}
+
+.phoneIcon {
+  display: block;
+  font-size: 60px;
+  margin-bottom: 16px;
+}
+
+@media (pointer: coarse) {
+  #touchControls { display: flex; }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  #gameCanvas {
+    width: 100vw;
+    height: 100dvh;
+  }
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  #portraitWarning { display: grid; }
+  #touchControls { display: none; }
+}

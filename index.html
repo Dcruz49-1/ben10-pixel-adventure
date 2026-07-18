@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Ben10 Pixel Adventure</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <main id="gameShell">
+    <canvas id="gameCanvas" width="1280" height="720" aria-label="Ben10 Pixel Adventure"></canvas>
+    <div id="touchControls" aria-hidden="true">
+      <div class="touch-left dpad">
+        <button class="up" data-touch="jump">▲</button>
+        <button class="left" data-touch="left">◀</button>
+        <button class="down" data-touch="down">▼</button>
+        <button class="right" data-touch="right">▶</button>
+      </div>
+      <div class="touch-right">
+        <button class="utility" data-touch="interact">E</button>
+        <button class="utility" data-touch="transform">Q</button>
+        <button class="melee" data-touch="attack" aria-label="Golpe cercano">✊</button>
+        <button class="range" data-touch="range" aria-label="Ataque a distancia">◆</button>
+        <button class="special" data-touch="special" aria-label="Movimiento especial">✦</button>
+      </div>
+    </div>
+    <div id="portraitWarning"><span class="phoneIcon">↻</span>Gira tu dispositivo para jugar en horizontal</div>
+  </main>
+  <script src="js/assets.js"></script>
+  <script src="js/collisions.js"></script>
+  <script src="js/controls.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/enemies.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

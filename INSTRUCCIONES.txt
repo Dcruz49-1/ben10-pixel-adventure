@@ -1,0 +1,14 @@
+COMO JUGAR
+
+1. Abre la carpeta Ben10_Pixel_Adventure.
+2. Haz doble clic en index.html.
+3. En el menu pulsa Enter para empezar.
+4. Muevete con A y D, salta con Espacio y pasa por encima del Omnitrix.
+5. El selector de transformacion se abrira solo. Elige con numeros, flechas + Enter, o tocando una tarjeta.
+6. Ataca de cerca con O, dispara con I y usa el especial con K cuando la barra verde este llena.
+7. Derrota a todos los enemigos y al jefe para abrir la puerta.
+8. Ponte junto a la puerta y pulsa E para pasar al siguiente nivel.
+
+Si el navegador no deja cargar el juego, ejecuta INICIAR_JUEGO.bat.
+
+En celular, juega en horizontal. Usa la cruceta izquierda para moverte y los iconos de puño, proyectil y energia para atacar.
