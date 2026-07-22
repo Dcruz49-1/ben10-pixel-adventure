@@ -73,11 +73,11 @@ class Enemy {
       team: Teams.ENEMY
     });
     this.level = data.level;
-    this.maxHp = hpByLevel[data.type];
+    this.maxHp = Math.round(hpByLevel[data.type] * 1.10);
     this.hp = this.maxHp;
-    this.speed = stats.speed * (1 + data.level * 0.08);
-    this.damage = Math.round(damageByLevel.min + (damageByLevel.max - damageByLevel.min) * stats.damageBias);
-    this.attackInterval = intervalByType[data.level][data.type];
+    this.speed = stats.speed * (1 + data.level * 0.08) * 1.08;
+    this.damage = Math.ceil((damageByLevel.min + (damageByLevel.max - damageByLevel.min) * stats.damageBias) * 1.08);
+    this.attackInterval = intervalByType[data.level][data.type].map((v) => v * 0.88);
     this.range = stats.range;
     this.color = stats.color;
     this.stateTimer = 0;
@@ -94,6 +94,7 @@ class Enemy {
     this.travelDistance = 0;
     this.targetX = data.x;
     this.targetY = data.y;
+    this.actionSerial = 0;
     this.role = "front";
     this.patrolDir = Math.random() > 0.5 ? 1 : -1;
     this.patrolTimer = 0.7 + Math.random() * 0.9;
@@ -153,25 +154,66 @@ class Enemy {
       }
     }
     const wasGrounded = this.grounded;
+    const intendedVx = this.vx;
     collideEntityWithWorld(this, game.level.platforms, dt);
     if (!wasGrounded && this.grounded) { this.state = "LAND"; this.landTimer = 0.16; }
     if (!this.grounded && this.vy < 0) this.state = "JUMP";
     else if (!this.grounded && this.vy >= 0) this.state = "FALL";
     if (Math.abs(this.x - this.lastX) < 1.4 && Math.abs(this.vx) < 10 && this.hitFlash <= 0 && this.recoverTimer <= 0) this.idleTimer += dt;
     else this.idleTimer = 0;
-    if (Math.abs(this.x - this.lastX) < 0.8 && !this.dead) this.stuckTimer += dt;
+    const movedX = Math.abs(this.x - this.lastX);
+    const wantsMove = Math.abs(intendedVx) > 28 || this.state === "CHASE" || this.state === "REPOSITION" || this.onWall;
+    if (wantsMove && movedX < 3 && !this.dead && this.hitFlash <= 0) this.stuckTimer += dt;
     else this.stuckTimer = 0;
     this.travelDistance += Math.abs(this.x - this.lastX);
     this.lastX = this.x;
-    if (this.idleTimer > maxIdle || this.stuckTimer > 1.35) {
-      const side = this.role === "left" ? -1 : this.role === "right" ? 1 : (Math.random() > 0.5 ? 1 : -1);
-      this.vx = side * this.speed;
-      if (this.grounded && this.jumpCd <= 0) { this.vy = -(this.type === "tank" ? 450 : 565); this.jumpCd = 0.75; }
-      this.state = "REPOSITION";
-      this.idleTimer = 0;
-      this.stuckTimer = 0;
+    if (this.idleTimer > maxIdle || this.stuckTimer > 0.8) this.recoverFromStuck(game, false);
+    if (this.y > 760 || this.isEmbedded(game)) this.recoverFromStuck(game, true);
+  }
+
+  isEmbedded(game) {
+    const inner = { x: this.x + 8, y: this.y + 8, w: Math.max(8, this.w - 16), h: Math.max(8, this.h - 18) };
+    return game.level.platforms.some((p) => rectsOverlap(inner, p));
+  }
+
+  findSafeSpot(game, preferredX = this.x) {
+    let best = { x: this.spawnX, y: this.spawnY };
+    let bestD = Infinity;
+    for (const p of game.level.platforms) {
+      if (p.w < this.w + 18) continue;
+      const x = clamp(preferredX, p.x + 8, p.x + p.w - this.w - 8);
+      const y = p.y - this.h;
+      if (y < 40 || y > 650) continue;
+      const d = Math.abs(x - preferredX) + Math.abs(y - this.y) * 0.35;
+      if (d < bestD) { best = { x, y }; bestD = d; }
     }
-    if (this.y > 760) { this.x = this.spawnX; this.y = this.spawnY; this.vx = 0; this.vy = 0; this.state = "REPOSITION"; }
+    return best;
+  }
+
+  recoverFromStuck(game, forced = false) {
+    this.actionSerial++;
+    const dirToPlayer = Math.sign(game.player.x - this.x) || this.facing || 1;
+    const escape = this.onWall ? -this.wallDir || -dirToPlayer : (this.role === "left" ? -1 : this.role === "right" ? 1 : dirToPlayer);
+    this.pendingAttack = false;
+    game.releaseEnemyAttack?.(this);
+    this.recoverTimer = 0;
+    this.attackCd = Math.min(this.attackCd, 0.35);
+    this.vx = escape * this.speed * (forced ? 1.15 : 0.95);
+    if (this.grounded || forced) {
+      this.vy = -(this.type === "tank" ? 430 : this.type === "fast" ? 620 : 540);
+      this.jumpCd = 0.65;
+    }
+    this.state = "REPOSITION";
+    this.idleTimer = 0;
+    this.stuckTimer = 0;
+    if (forced) {
+      const safe = this.findSafeSpot(game, this.x);
+      this.x = safe.x;
+      this.y = safe.y;
+      this.vx = escape * this.speed * 0.8;
+      this.vy = 0;
+      game.particles.burst(this.x + this.w / 2, this.y + this.h / 2, this.color, 12);
+    }
   }
 
   considerJump(game, player, dist) {
@@ -197,6 +239,7 @@ class Enemy {
 
   attack(game) {
     if (this.pendingAttack) return;
+    const actionSerial = ++this.actionSerial;
     this.state = "PREPARE_ATTACK";
     this.pendingAttack = true;
     this.attackCd = 999;
@@ -205,7 +248,7 @@ class Enemy {
     const windup = this.type === "fast" ? 0.12 : this.type === "tank" ? 0.24 : 0.17;
     const recovery = this.type === "fast" ? 0.18 : this.type === "tank" ? 0.36 : 0.25;
     game.delayed(windup, () => {
-      if (this.dead) { game.releaseEnemyAttack?.(this); return; }
+      if (this.dead || this.actionSerial !== actionSerial) { game.releaseEnemyAttack?.(this); return; }
       this.state = "ATTACK";
       this.recoverTimer = recovery;
       if (this.type === "ranged") {
@@ -216,6 +259,7 @@ class Enemy {
       }
     });
     game.delayed(windup + recovery, () => {
+      if (this.actionSerial !== actionSerial) return;
       this.pendingAttack = false;
       this.recoverTimer = 0;
       this.attackCd = this.attackInterval[0] + Math.random() * (this.attackInterval[1] - this.attackInterval[0]);
@@ -296,6 +340,8 @@ class Boss {
     this.lastX = data.x;
     this.travelDistance = 0;
     this.attackHistory = [];
+    this.actionSerial = 0;
+    this.stuckRecoveries = 0;
     this.debugInfo = null;
   }
 
@@ -307,7 +353,66 @@ class Boss {
     this.safeX = this.x;
     this.safeY = this.y;
     this.lastX = this.x;
+    this.maxHp = Math.round(this.maxHp * 1.15);
+    this.hp = this.maxHp;
     this.spawnChecked = true;
+  }
+
+  arenaBounds(game) {
+    return {
+      left: Math.max(60, game.level.width - 1520),
+      right: Math.min(game.level.width - this.w - 90, game.level.door.x - this.w - 70)
+    };
+  }
+
+  isEmbedded(game) {
+    const inner = { x: this.x + 10, y: this.y + 10, w: Math.max(10, this.w - 20), h: Math.max(10, this.h - 24) };
+    return game.level.platforms.some((p) => rectsOverlap(inner, p));
+  }
+
+  findSafeSpot(game, preferredX = this.x) {
+    const bounds = this.arenaBounds(game);
+    let best = { x: this.safeX, y: this.safeY };
+    let bestD = Infinity;
+    for (const p of game.level.platforms) {
+      if (p.w < this.w + 30) continue;
+      const x = clamp(preferredX, Math.max(bounds.left, p.x + 12), Math.min(bounds.right, p.x + p.w - this.w - 12));
+      const y = p.y - this.h;
+      if (y < 40 || y > 650) continue;
+      const d = Math.abs(x - preferredX) + Math.abs(y - this.y) * 0.45;
+      if (d < bestD) { best = { x, y }; bestD = d; }
+    }
+    return best;
+  }
+
+  recoverFromStuck(game, forced = false) {
+    this.actionSerial++;
+    const bounds = this.arenaBounds(game);
+    const p = game.player;
+    let escape = this.onWall ? -this.wallDir || 1 : (this.x < p.x ? -1 : 1);
+    if (this.x <= bounds.left + 8) escape = 1;
+    if (this.x >= bounds.right - 8) escape = -1;
+    this.warn = 0;
+    this.recoverTimer = 0.16;
+    this.attackCd = Math.min(this.attackCd, 0.38);
+    this.vx = escape * (210 + this.level * 46) * (this.phase >= 2 ? 1.2 : 1);
+    if (this.grounded || forced) {
+      this.vy = -(520 + this.level * 35);
+      this.jumpCd = 0.5;
+    }
+    this.state = "REPOSITION";
+    this.stuckTimer = 0;
+    this.idleTimer = 0;
+    if (forced) {
+      const safe = this.findSafeSpot(game, this.x);
+      this.x = safe.x;
+      this.y = safe.y;
+      this.vx = escape * 160;
+      this.vy = 0;
+      this.safeX = safe.x;
+      this.safeY = safe.y;
+      game.particles.burst(this.x + this.w / 2, this.y + this.h / 2, "#8df21e", 24);
+    }
   }
 
   shouldActivate(game) {
@@ -396,27 +501,25 @@ class Boss {
       this.state = "REPOSITION";
     }
     if (this.battleActive && this.introTimer <= 0 && this.phasePulse <= 0 && this.warn <= 0 && this.stun <= 0 && this.recoverTimer <= 0) this.moveActively(game, dt);
+    const intendedVx = this.vx;
     collideEntityWithWorld(this, game.level.platforms, dt);
-    const arenaLeft = Math.max(60, game.level.width - 1520);
-    const arenaRight = Math.min(game.level.width - this.w - 90, game.level.door.x - this.w - 70);
+    const bounds = this.arenaBounds(game);
+    const arenaLeft = bounds.left;
+    const arenaRight = bounds.right;
     if (this.x <= arenaLeft || this.x >= arenaRight) {
       this.x = clamp(this.x, arenaLeft, arenaRight);
       this.vx = (this.x < p.x ? 1 : -1) * Math.max(120, Math.abs(this.vx));
       this.state = "REPOSITION";
     }
     if (this.grounded) { this.safeX = this.x; this.safeY = this.y; }
-    if (this.y > 780) { this.x = this.safeX; this.y = this.safeY; this.vx = 0; this.vy = 0; }
-    if (Math.abs(this.x - this.lastX) < 2 && Math.abs(this.vx) < 12 && this.warn <= 0 && !this.defeating) this.stuckTimer += dt;
+    if (this.y > 780 || this.isEmbedded(game)) this.recoverFromStuck(game, true);
+    const movedX = Math.abs(this.x - this.lastX);
+    const wantsMove = Math.abs(intendedVx) > 34 || this.state === "CHASE" || this.state === "REPOSITION" || this.onWall;
+    if (wantsMove && movedX < 3 && this.warn <= 0 && !this.defeating) this.stuckTimer += dt;
     else this.stuckTimer = 0;
     this.travelDistance += Math.abs(this.x - this.lastX);
     this.lastX = this.x;
-    if (this.stuckTimer > 1.2) {
-      const escapeSide = this.x < p.x ? -1 : 1;
-      this.x = clamp(p.x + escapeSide * 260, arenaLeft, arenaRight);
-      this.y = Math.min(this.safeY, 560);
-      this.vx = -escapeSide * 180; this.vy = -300; this.stuckTimer = 0;
-      this.state = "REPOSITION";
-    }
+    if (this.stuckTimer > 0.8) this.recoverFromStuck(game, false);
     if (this.state !== this.previousState) {
       this.previousState = this.state;
       this.stateTime = 0;
@@ -439,6 +542,7 @@ class Boss {
   }
 
   chooseAttack(game) {
+    const actionSerial = ++this.actionSerial;
     const p = game.player;
     const dx = Math.abs(p.x - this.x);
     const dy = p.y - this.y;
@@ -460,35 +564,35 @@ class Boss {
     this.attackName = ["melee", "rush", "slam", "area", "summon"][pattern] || "melee";
     this.state = "PREPARE_ATTACK";
     const ranges = {
-      1: this.phase >= 2 ? [0.9, 1.3] : [1.3, 1.8],
-      2: this.phase >= 2 ? [0.7, 1.1] : [1.0, 1.5],
-      3: this.phase >= 3 ? [0.5, 0.8] : this.phase === 2 ? [0.6, 0.9] : [0.8, 1.2]
+      1: this.phase >= 2 ? [0.76, 1.1] : [1.1, 1.53],
+      2: this.phase >= 2 ? [0.6, 0.94] : [0.85, 1.28],
+      3: this.phase >= 3 ? [0.39, 0.64] : this.phase === 2 ? [0.5, 0.77] : [0.68, 1.02]
     }[this.level];
     const recovery = pattern === 1 ? 0.38 : pattern === 2 ? 0.46 : 0.32;
     this.attackCd = 999;
     this.recoverTimer = this.warn + recovery;
     game.delayed(this.warn + recovery, () => {
-      if (this.defeating) return;
+      if (this.defeating || this.actionSerial !== actionSerial) return;
       this.recoverTimer = 0;
       this.attackCd = ranges[0] + Math.random() * (ranges[1] - ranges[0]);
       this.state = "CHASE";
     });
     game.particles.burst(this.x + this.w / 2, this.y + 88, "#8df21e", 8);
     if (pattern === 0) {
-      game.delayed(this.warn, () => { if (!this.defeating) this.hitArea(game, 112, 58, 0, "melee"); });
+      game.delayed(this.warn, () => { if (!this.defeating && this.actionSerial === actionSerial) this.hitArea(game, 112, 58, 0, "melee"); });
     } else if (pattern === 1) {
       game.delayed(this.warn, () => {
-        if (this.defeating) return;
+        if (this.defeating || this.actionSerial !== actionSerial) return;
         this.vx = this.facing * (520 + this.level * 80 + this.phase * 55);
         this.state = "ATTACK";
         this.hitArea(game, 120, 62, 0, "rush");
       });
     } else if (pattern === 2) {
       this.vy = -540;
-      game.delayed(this.warn + 0.18, () => { if (!this.defeating) this.hitArea(game, 180, 60, 0, "slam"); });
+      game.delayed(this.warn + 0.18, () => { if (!this.defeating && this.actionSerial === actionSerial) this.hitArea(game, 180, 60, 0, "slam"); });
     } else if (pattern === 3) {
       game.delayed(this.warn, () => {
-        if (this.defeating) return;
+        if (this.defeating || this.actionSerial !== actionSerial) return;
         if (this.level === 1) {
           const dmg = this.bossDamage("projectile");
           game.projectiles.push(new Projectile(this.x + this.w / 2, this.y + 72, this.facing * 430, -18, dmg, "enemy", "#8df21e", { style: "orb", w: 18, h: 18, range: 560, team: Teams.ENEMY }));
@@ -503,7 +607,7 @@ class Boss {
         }
       });
     } else if (pattern === 4 && this.level >= 3 && game.enemies.length < 14) {
-      game.delayed(this.warn, () => { if (!this.defeating) game.enemies.push(new Enemy({ x: this.x - 140, y: this.y, type: "fast", level: 3 })); });
+      game.delayed(this.warn, () => { if (!this.defeating && this.actionSerial === actionSerial) game.enemies.push(new Enemy({ x: this.x - 140, y: this.y, type: "fast", level: 3 })); });
     }
   }
 
@@ -511,7 +615,7 @@ class Boss {
     const p = game.player;
     const dx = p.x - this.x;
     const dist = Math.abs(dx);
-    const phaseBoost = this.phase === 3 ? 1.45 : this.phase === 2 ? 1.22 : 1;
+    const phaseBoost = this.phase === 3 ? 1.58 : this.phase === 2 ? 1.30 : 1.1;
     const speed = (150 + this.level * 38) * phaseBoost;
     const tooClose = dist < 105;
     const ideal = this.level === 1 ? 190 : this.level === 2 ? 230 : 260;
@@ -569,7 +673,7 @@ class Boss {
       2: { melee: 21, projectile: 24, rush: 27, slam: 30, special: 30 },
       3: { melee: 27, projectile: 31, rush: 34, slam: 38, special: 38 }
     }[this.level];
-    return table[kind] || table.special || table.melee;
+    return Math.ceil((table[kind] || table.special || table.melee) * 1.10);
   }
 
   takeDamage(amount, dir, game, source = { team: Teams.PLAYER }) {
@@ -588,6 +692,7 @@ class Boss {
       this.vx = -this.facing * 180;
       this.vy = -260;
       game.stats.defeated++;
+      game.stats.bosses = (game.stats.bosses || 0) + 1;
       game.score += 800 * this.level;
       game.message("Jefe derrotado");
       game.shake(14);

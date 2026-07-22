@@ -4,7 +4,7 @@ class InputManager {
     this.pressed = new Set();
     this.touchMap = {
       jump: "Space", attack: "KeyO", range: "KeyI",
-      special: "KeyK", interact: "KeyE", transform: "KeyQ"
+      special: "KeyK"
     };
     this.joystick = { x: 0, y: 0, intensity: 0, active: false };
     this.joystickPointerId = null;

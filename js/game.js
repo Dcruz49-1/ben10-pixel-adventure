@@ -27,11 +27,13 @@ class Game {
     this.state = "loading";
     this.maxUnlocked = Number(localStorage.getItem("ben10_unlocked") || 1);
     this.score = 0;
-    this.stats = { defeated: 0, combos: 0, damage: 0, checkpoints: 0, omnitrix: 0, time: 0 };
+    this.stats = { defeated: 0, bosses: 0, combos: 0, damage: 0, checkpoints: 0, omnitrix: 0, time: 0 };
     this.cam = { x: 0, y: 0 };
     this.shakeTime = 0; this.shakePower = 0;
     this.delays = []; this.effects = []; this.hazardsTemp = []; this.projectiles = [];
     this.hitStop = 0;
+    this.victory = null;
+    this.levelCompleteLock = false;
     this.transformationMenuOpen = false;
     this.transformSelection = 0;
     this.menuMode = "main";
@@ -63,7 +65,8 @@ class Game {
     const coarse = matchMedia("(pointer: coarse)").matches;
     const noHover = matchMedia("(hover: none)").matches;
     const touch = navigator.maxTouchPoints > 0 || "ontouchstart" in window;
-    return coarse && noHover && touch;
+    const usableTouchViewport = Math.min(innerWidth, innerHeight) <= 1100;
+    return coarse && noHover && touch && usableTouchViewport;
   }
 
   requestMobileFullscreen() {
@@ -90,6 +93,7 @@ class Game {
       this.handleMenuClick(p);
       return;
     }
+    if (this.state === "victory") { this.handleVictoryPointer(p); return; }
     if (this.state !== "transform") return;
     const forms = ["fuerte", "veloz", "fuego", "agil", "resistente"];
     const startX = Math.max(20, (this.viewW - 980) / 2);
@@ -162,6 +166,8 @@ class Game {
     this.enemies = this.level.enemies.map((e) => new Enemy(e));
     this.boss = new Boss(this.level.boss, this.assets.get("boss_" + n));
     this.projectiles = []; this.effects = []; this.hazardsTemp = []; this.delays = [];
+    this.levelCompleteLock = false;
+    this.victory = null;
     this.enemyAttackSlots = [];
     this.roleReassignTimer = 0;
     this.transformationMenuOpen = false;
@@ -185,6 +191,16 @@ class Game {
     if (this.state === "menu") this.updateMenuInput();
     this.updateTouchHud();
     this.updateOrientationGuard();
+    if (this.state === "victory") {
+      this.delays = this.delays.filter((d) => { d.t -= dt; if (d.t <= 0) { d.fn(); return false; } return true; });
+      this.updateVictory(dt);
+      if (this.victory && (this.victory.skipped || this.victory.t > 5.2)) {
+        if (this.input.hit("KeyR")) this.activateVictoryButton("replay");
+        if (this.input.hit("KeyL")) this.activateVictoryButton("levels");
+        if (this.input.hit("KeyM", "Escape")) this.activateVictoryButton("menu");
+      }
+      return;
+    }
     if (this.state === "play") {
       if (this.hitStop > 0) { this.hitStop -= dt; return; }
       this.stats.time += dt;
@@ -404,6 +420,8 @@ class Game {
   }
 
   completeLevel() {
+    if (this.levelCompleteLock) return;
+    this.levelCompleteLock = true;
     const next = this.level.index + 1;
     this.score += 1000 + Math.floor(4000 / Math.max(1, this.stats.time));
     if (next <= 3) {
@@ -411,9 +429,90 @@ class Game {
       localStorage.setItem("ben10_unlocked", this.maxUnlocked);
       this.state = "levelclear";
     } else {
-      localStorage.setItem("ben10_best", Math.max(Number(localStorage.getItem("ben10_best") || 0), this.score));
-      this.state = "victory";
+      this.startVictorySequence();
     }
+  }
+
+  resetRunStats() {
+    this.score = 0;
+    this.stats = { defeated: 0, bosses: 0, combos: 0, damage: 0, checkpoints: 0, omnitrix: 0, time: 0 };
+  }
+
+  startVictorySequence() {
+    localStorage.setItem("ben10_victory", "1");
+    localStorage.setItem("ben10_unlocked", 3);
+    localStorage.setItem("ben10_best", Math.max(Number(localStorage.getItem("ben10_best") || 0), this.score));
+    this.state = "victory";
+    this.victory = { t: 0, skipped: false, particles: [], rays: [], soundPlayed: false, doorClose: 0 };
+    this.input.releaseTouchControls?.();
+    this.playVictorySound();
+    for (let i = 0; i < 90; i++) this.spawnVictoryParticle(true);
+  }
+
+  playVictorySound() {
+    if (this.victory?.soundPlayed) return;
+    if (this.victory) this.victory.soundPlayed = true;
+    [520, 660, 780, 1040, 880, 1180].forEach((freq, i) => this.delayed(i * 0.11, () => this.audio.beep(freq, 0.12, i % 2 ? "triangle" : "square", 0.12)));
+  }
+
+  spawnVictoryParticle(initial = false) {
+    if (!this.victory) return;
+    const colors = ["#8df21e", "#ffffff", "#ffd21c", "#d9ff3f"];
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 60 + Math.random() * 260;
+    this.victory.particles.push({
+      x: initial ? Math.random() * this.viewW : this.viewW / 2 + (Math.random() - 0.5) * 240,
+      y: initial ? Math.random() * this.viewH * 0.65 : this.viewH / 2 + (Math.random() - 0.5) * 80,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 90,
+      life: 1.4 + Math.random() * 2.4,
+      maxLife: 1.4 + Math.random() * 2.4,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      size: 3 + Math.floor(Math.random() * 5)
+    });
+  }
+
+  updateVictory(dt) {
+    const v = this.victory;
+    if (!v) return;
+    v.t += dt;
+    v.doorClose = Math.min(1, v.t / 1.15);
+    if (v.t < 5.8) for (let i = 0; i < 4; i++) this.spawnVictoryParticle(false);
+    for (const p of v.particles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 210 * dt;
+      p.life -= dt;
+    }
+    v.particles = v.particles.filter((p) => p.life > 0 && p.y < this.viewH + 60);
+    if (v.t > 2 && this.input.hit("Enter", "Space")) v.skipped = true;
+    if (v.t > 7.2) v.skipped = true;
+  }
+
+  victoryButtons() {
+    const cx = this.viewW / 2;
+    return [
+      { id: "replay", label: "Jugar nuevamente", x: cx - 400, y: 590, w: 245, h: 46 },
+      { id: "levels", label: "Seleccionar nivel", x: cx - 122, y: 590, w: 245, h: 46 },
+      { id: "menu", label: "Menu principal", x: cx + 156, y: 590, w: 245, h: 46 }
+    ];
+  }
+
+  handleVictoryPointer(p) {
+    const v = this.victory;
+    if (!v || v.t < 2) return;
+    if (!v.skipped && v.t < 5.2) { v.skipped = true; return; }
+    const button = this.victoryButtons().find((b) => this.pointInRect(p, b));
+    if (button) this.activateVictoryButton(button.id);
+  }
+
+  activateVictoryButton(id) {
+    this.audio.beep(620, 0.06, "triangle", 0.12);
+    this.victory = null;
+    this.levelCompleteLock = false;
+    if (id === "replay") { this.resetRunStats(); this.startLevel(1); return; }
+    if (id === "levels") { this.level = null; this.state = "menu"; this.menuMode = "levels"; this.menuFocus = 0; return; }
+    this.level = null; this.state = "menu"; this.menuMode = "main"; this.menuFocus = 0;
   }
 
   draw() {
@@ -438,7 +537,7 @@ class Game {
     if (this.state === "victory") this.drawVictory();
     if (this.input.hit("KeyR") && this.state === "gameover") this.startLevel(this.level.index);
     if (this.input.hit("Enter") && this.state === "levelclear") this.startLevel(this.level.index + 1);
-    if (this.input.hit("KeyM")) { this.level = null; this.state = "menu"; this.menuMode = "main"; this.menuFocus = 0; }
+    if (this.input.hit("KeyM") && this.state !== "victory") { this.level = null; this.state = "menu"; this.menuMode = "main"; this.menuFocus = 0; }
   }
 
   drawWorld(ctx, cam) {
@@ -512,11 +611,18 @@ class Game {
 
   drawDoor(ctx, cam) {
     const d = this.level.door;
+    const closing = this.state === "victory" && this.level.index === 3 ? (this.victory?.doorClose || 1) : 0;
     ctx.fillStyle = d.open ? "#8df21e" : "#303832";
     ctx.fillRect(d.x - cam.x, d.y - cam.y, d.w, d.h);
+    if (closing > 0) {
+      ctx.fillStyle = "#101610";
+      ctx.fillRect(d.x - cam.x, d.y - cam.y, d.w, d.h * closing);
+      ctx.fillStyle = "rgba(141,242,30,.55)";
+      ctx.fillRect(d.x - cam.x + 8, d.y - cam.y + d.h * closing - 4, d.w - 16, 8);
+    }
     ctx.strokeStyle = "#d1d7dc"; ctx.lineWidth = 4; ctx.strokeRect(d.x - cam.x, d.y - cam.y, d.w, d.h);
     ctx.fillStyle = "#fff"; ctx.font = "16px Consolas";
-    ctx.fillText(d.open ? "E: salir" : "Bloqueada", d.x - cam.x - 26, d.y - cam.y - 12);
+    if (this.state !== "victory") ctx.fillText(d.open ? (this.isMobileTouch() ? "Salir" : "E: salir") : "Bloqueada", d.x - cam.x - 26, d.y - cam.y - 12);
   }
 
   drawHud(ctx) {
@@ -750,14 +856,106 @@ class Game {
   }
 
   drawVictory() {
-    const lines = [
-      "Puntuacion: " + this.score,
-      "Tiempo: " + this.stats.time.toFixed(1) + "s  Enemigos: " + this.stats.defeated,
-      "Combos: " + this.stats.combos + "  Dano recibido: " + this.stats.damage + "  Puntos de recuperacion: " + this.stats.checkpoints,
-      "R: jugar nuevamente  |  M: menu"
-    ];
-    this.drawOverlay("Victoria final", lines);
-    if (this.input.hit("KeyR")) this.startLevel(1);
+    const ctx = this.ctx;
+    const v = this.victory || { t: 9, skipped: true, particles: [] };
+    const t = v.t;
+    const cx = this.viewW / 2;
+    const cy = this.viewH / 2;
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,.58)";
+    ctx.fillRect(0, 0, this.viewW, this.viewH);
+    const rayCount = 10;
+    ctx.globalAlpha = 0.18 + Math.sin(t * 4) * 0.04;
+    ctx.strokeStyle = "#8df21e";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < rayCount; i++) {
+      const a = t * 0.18 + i * Math.PI * 2 / rayCount;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 6);
+      ctx.lineTo(cx + Math.cos(a) * 700, cy + 6 + Math.sin(a) * 380);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    for (const p of v.particles) {
+      ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.floor(p.x), Math.floor(p.y), p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+    const pulse = 1 + Math.sin(t * 7) * 0.08;
+    ctx.save();
+    ctx.translate(cx, 210);
+    ctx.scale(pulse, pulse);
+    ctx.drawImage(this.assets.get("omnitrix"), -62, -62, 124, 124);
+    ctx.strokeStyle = "rgba(141,242,30,.82)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 88 + Math.sin(t * 5) * 12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(cx, 380 + Math.sin(t * 5) * 4);
+    ctx.scale(1.08, 1.08);
+    const hero = this.assets.get(this.player.form ? "alien_" + this.player.form : "ben");
+    ctx.drawImage(hero, -48, -95, 96, 176);
+    ctx.fillStyle = "#8df21e";
+    ctx.fillRect(34, -88, 34, 8);
+    ctx.restore();
+    ctx.strokeStyle = "rgba(217,255,63,.72)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, 360, Math.min(250, 24 + t * 70), 0, Math.PI * 2);
+    ctx.stroke();
+    const showTitle = t > 0.85 || v.skipped;
+    const showSubtitle = t > 1.55 || v.skipped;
+    const showStats = t > 2.8 || v.skipped;
+    const showButtons = v.skipped || t > 5.2;
+    if (showTitle) {
+      const a = clamp((t - 0.85) / 0.7, 0, 1);
+      ctx.globalAlpha = v.skipped ? 1 : a;
+      ctx.textAlign = "center";
+      ctx.font = "46px Consolas";
+      ctx.shadowColor = "#8df21e";
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = "#d9ff3f";
+      ctx.fillText("MISION CUMPLIDA!", cx, 96);
+      ctx.shadowBlur = 0;
+    }
+    if (showSubtitle) {
+      ctx.globalAlpha = v.skipped ? 1 : clamp((t - 1.55) / 0.7, 0, 1);
+      ctx.font = "20px Consolas";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("Has derrotado a todos los villanos y completado los 3 niveles", cx, 132);
+    }
+    if (showStats) {
+      ctx.globalAlpha = v.skipped ? 1 : clamp((t - 2.8) / 0.7, 0, 1);
+      const lines = [
+        "Tiempo total: " + this.stats.time.toFixed(1) + "s",
+        "Enemigos derrotados: " + this.stats.defeated,
+        "Jefes derrotados: " + (this.stats.bosses || 3),
+        "Vidas restantes: " + this.player.lives,
+        "Mejor combo: " + this.stats.combos,
+        "Checkpoints encontrados: " + this.stats.checkpoints,
+        "Puntuacion final: " + this.score
+      ];
+      ctx.fillStyle = "rgba(0,0,0,.48)";
+      ctx.fillRect(cx - 270, 430, 540, 128);
+      ctx.strokeStyle = "rgba(141,242,30,.78)";
+      ctx.strokeRect(cx - 270, 430, 540, 128);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "16px Consolas";
+      lines.forEach((line, i) => ctx.fillText(line, cx, 454 + i * 16));
+    }
+    ctx.globalAlpha = 1;
+    if (showButtons) {
+      this.victoryButtons().forEach((b) => this.drawMenuButton(ctx, b, this.pointInRect(this.menuPointer, b)));
+    } else if (t > 2) {
+      ctx.fillStyle = "rgba(255,255,255,.72)";
+      ctx.font = "15px Consolas";
+      ctx.fillText("Enter, espacio, clic o toque para continuar", cx, 618);
+    }
+    ctx.textAlign = "left";
+    ctx.restore();
   }
 
   drawDebug(ctx, cam) {

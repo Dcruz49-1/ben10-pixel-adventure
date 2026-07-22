@@ -279,7 +279,7 @@ class Player {
       this.game.message("Punto de recuperacion activado: +1 vida");
       this.game.particles.burst(level.checkpoint.x + 30, level.checkpoint.y + 24, "#8df21e", 24);
     }
-    if (rectsOverlap(this, level.door) && level.door.open && this.game.input.hit("KeyE")) this.game.completeLevel();
+    if (rectsOverlap(this, level.door) && level.door.open && (this.game.input.hit("KeyE") || this.game.isMobileTouch())) this.game.completeLevel();
     if (this.y > 760) this.hurt(999, -this.facing);
   }
 
